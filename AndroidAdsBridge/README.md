@@ -79,3 +79,7 @@ AdsBridgeManager.DestroyBannerAd(); // remove permanently
 ## License
 
 MIT
+
+### Memory check before SDK initialization
+
+Call `AndroidAdsBridge.Interop.AdMemoryPolicy.CanRunAds(context)` before initializing Google Mobile Ads or constructing an ad bridge. The default policy skips ads on Android low-RAM devices and on devices below 4 GiB with a Java heap limit of 256 MiB or less. The app still owns consent, placement, and rewards.

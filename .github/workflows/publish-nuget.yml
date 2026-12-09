@@ -11,6 +11,13 @@ on:
       version:
         description: "Version override (e.g. 1.2.3). Leave blank to use Directory.Build.props."
         required: false
+      package_set:
+        description: "Packages to publish"
+        type: choice
+        options:
+          - all
+          - billing-and-ads
+        default: all
 
 jobs:
   publish:
@@ -38,9 +45,15 @@ jobs:
 
       - name: Determine version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          if [[ -n "${{ github.event.inputs.version }}" ]]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            if [[ ! "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid NuGet version"
+              exit 1
+            fi
+            echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           else
@@ -57,6 +70,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidPlayGamesBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidPlayGamesBridge/AndroidPlayGamesBridge.csproj \
             -c Release \
@@ -71,6 +85,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidReviewBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidReviewBridge/AndroidReviewBridge.csproj \
             -c Release \
@@ -78,6 +93,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidConsentBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidConsentBridge/AndroidConsentBridge.csproj \
             -c Release \
@@ -85,6 +101,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidFcmBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidFcmBridge/AndroidFcmBridge.csproj \
             -c Release \
@@ -92,6 +109,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidCrashlyticsBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidCrashlyticsBridge/AndroidCrashlyticsBridge.csproj \
             -c Release \
@@ -99,6 +117,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidAppUpdateBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidAppUpdateBridge/AndroidAppUpdateBridge.csproj \
             -c Release \
@@ -106,6 +125,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidAnalyticsBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidAnalyticsBridge/AndroidAnalyticsBridge.csproj \
             -c Release \
@@ -113,6 +133,7 @@ jobs:
             -o ./artifacts
 
       - name: Pack AndroidRemoteConfigBridge
+        if: inputs.package_set != 'billing-and-ads'
         run: |
           dotnet pack AndroidRemoteConfigBridge/AndroidRemoteConfigBridge.csproj \
             -c Release \

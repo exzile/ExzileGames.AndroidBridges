@@ -27,6 +27,6 @@
   </ItemGroup>
 
   <ItemGroup Condition="!$(TargetFramework.Contains('android'))">
-    <Compile Remove="Interop\AndroidAdsBridgeImpl.cs" />
+    <Compile Remove="Interop\AndroidAdsBridgeImpl.cs;Interop\AdMemoryPolicy.cs" />
   </ItemGroup>
 </Project>

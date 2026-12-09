@@ -95,3 +95,7 @@ var result = await BillingBridgeManager.ConsumeAsync(purchaseToken);
 ## License
 
 MIT
+
+### Existing BillingClient integrations
+
+Use `AndroidBillingBridge.Interop.PlayBillingCatalog.Query(billing, request)` when an Android app already owns a `BillingClient`. It avoids the managed async product-query helper in the 9.1 binding, which attempts to call a missing Java constructor. The method returns the Play response and product details so the app retains its existing offer selection, checkout, and receipt verification.
