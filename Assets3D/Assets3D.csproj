@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>ExzileGames.Assets3D</PackageId>
+    <Version>1.0.0-preview.1</Version>
+    <Description>Shared readers for binary 3D game assets.</Description>
+  </PropertyGroup>
+</Project>

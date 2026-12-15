@@ -8,6 +8,7 @@
     <Project Path="AndroidCrashlyticsBridge/AndroidCrashlyticsBridge.csproj" />
     <Project Path="AndroidAnalyticsBridge/AndroidAnalyticsBridge.csproj" />
     <Project Path="AndroidRemoteConfigBridge/AndroidRemoteConfigBridge.csproj" />
+    <Project Path="Assets3D/Assets3D.csproj" />
     <Project Path="MonoGameMobile/MonoGameMobile.csproj" />
   </Folder>
   <Folder Name="/tests/">
