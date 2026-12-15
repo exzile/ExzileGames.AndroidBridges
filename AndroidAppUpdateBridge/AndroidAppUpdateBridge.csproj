@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net10.0-android36.0</TargetFrameworks>
     <RootNamespace>AndroidAppUpdateBridge</RootNamespace>
+    <Version>1.2.0-preview.1</Version>
     <PackageId>ExzileGames.AndroidAppUpdateBridge</PackageId>
     <Description>Java bridge for Google Play In-App Updates on .NET Android. Supports immediate and flexible update flows with async C# wrappers.</Description>
     <PackageTags>android;play;in-app-update;update;monogame;maui;dotnet-android</PackageTags>

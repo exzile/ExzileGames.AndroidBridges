@@ -8,5 +8,9 @@
     <Project Path="AndroidCrashlyticsBridge/AndroidCrashlyticsBridge.csproj" />
     <Project Path="AndroidAnalyticsBridge/AndroidAnalyticsBridge.csproj" />
     <Project Path="AndroidRemoteConfigBridge/AndroidRemoteConfigBridge.csproj" />
+    <Project Path="MonoGameMobile/MonoGameMobile.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BridgeWorkflow.Tests/BridgeWorkflow.Tests.csproj" />
   </Folder>
 </Solution>

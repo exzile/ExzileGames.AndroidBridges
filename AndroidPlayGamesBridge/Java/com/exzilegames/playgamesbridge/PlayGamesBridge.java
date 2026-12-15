@@ -181,23 +181,27 @@ public final class PlayGamesBridge {
                             if (task.isSuccessful()) {
                                 SnapshotsClient.DataOrConflict<Snapshot> result =
                                         (SnapshotsClient.DataOrConflict<Snapshot>) task.getResult();
-                                Snapshot snapshot = result.getData();
-                                if (snapshot != null) {
-                                    try {
-                                        byte[] bytes = snapshot.getSnapshotContents()
-                                                .readFully();
-                                        String data = new String(bytes,
-                                                StandardCharsets.UTF_8);
-                                        listener.onSnapshotLoaded(true, data, "OK");
-                                    } catch (IOException e) {
-                                        listener.onSnapshotLoaded(false, "",
-                                                "Read error: " + e.getMessage());
-                                    }
-                                } else {
-                                    // Conflict — resolve with most recent
-                                    listener.onSnapshotLoaded(false, "",
-                                            "Snapshot conflict, resolved automatically");
+                                if (result.isConflict()) {
+                                    listener.onSnapshotLoaded(false, "", "Snapshot conflict");
+                                    return;
                                 }
+                                Snapshot snapshot = result.getData();
+                                if (snapshot == null) {
+                                    listener.onSnapshotLoaded(false, "", "No snapshot returned");
+                                    return;
+                                }
+
+                                String data = "";
+                                String error = null;
+                                try {
+                                    byte[] bytes = snapshot.getSnapshotContents().readFully();
+                                    data = new String(bytes, StandardCharsets.UTF_8);
+                                } catch (IOException e) {
+                                    error = "Read error: " + e.getMessage();
+                                } finally {
+                                    client.discardAndClose(snapshot);
+                                }
+                                listener.onSnapshotLoaded(error == null, data, error == null ? "OK" : error);
                             } else {
                                 String msg = task.getException() != null
                                         ? task.getException().getMessage()

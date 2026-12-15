@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net10.0-android36.0</TargetFrameworks>
     <RootNamespace>AndroidAnalyticsBridge</RootNamespace>
+    <Version>1.2.0-preview.1</Version>
     <PackageId>ExzileGames.AndroidAnalyticsBridge</PackageId>
     <Description>C# wrapper for Firebase Analytics on .NET Android. Provides a clean Dictionary-based event logging API over the Xamarin Firebase Analytics binding.</Description>
     <PackageTags>android;firebase;analytics;events;monogame;maui;dotnet-android</PackageTags>

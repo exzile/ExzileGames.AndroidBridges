@@ -1,5 +1,9 @@
 #if ANDROID
 using Android.App;
+using Android.Gms.Extensions;
+using Xamarin.Google.Android.Play.Core.AppUpdate;
+using PlayModel = Xamarin.Google.Android.Play.Core.AppUpdate.Install.Model;
+using PlayAvailability = Xamarin.Google.Android.Play.Core.AppUpdate.Install.Model.UpdateAvailability;
 
 namespace AndroidAppUpdateBridge.Interop
 {
@@ -30,36 +34,25 @@ namespace AndroidAppUpdateBridge.Interop
         public bool IsAvailable => true;
 
         /// <inheritdoc/>
-        public Task<AppUpdateInfo> CheckForUpdateAsync()
+        public async Task<AppUpdateInfo> CheckForUpdateAsync()
         {
-            var tcs = new TaskCompletionSource<AppUpdateInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            _activity.RunOnUiThread(() =>
+            try
             {
-                try
+                using var manager = AppUpdateManagerFactory.Create(_activity)!;
+                using var query = manager.GetAppUpdateInfo()!;
+                using var info = await query.AsAsync<Xamarin.Google.Android.Play.Core.AppUpdate.AppUpdateInfo>();
+                var availability = info.UpdateAvailability() switch
                 {
-                    _bridge.CheckForUpdate(new UpdateInfoListenerImpl(
-                        onUpdateInfo: (availability, versionCode, staleDays, immediateAllowed, flexibleAllowed) =>
-                        {
-                            var avail = availability switch
-                            {
-                                1 => UpdateAvailability.UpdateAvailable,           // UpdateAvailability.UPDATE_AVAILABLE
-                                2 => UpdateAvailability.InProgress,                // DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-                                _ => UpdateAvailability.UpdateNotAvailable,
-                            };
-                            tcs.TrySetResult(new AppUpdateInfo(avail, versionCode, staleDays,
-                                immediateAllowed, flexibleAllowed, null));
-                        },
-                        onError: msg => tcs.TrySetResult(
-                            new AppUpdateInfo(UpdateAvailability.Unknown, 0, 0, false, false, msg))));
-                }
-                catch (Exception ex)
-                {
-                    tcs.TrySetResult(new AppUpdateInfo(UpdateAvailability.Unknown, 0, 0, false, false, ex.Message));
-                }
-            });
-
-            return tcs.Task;
+                    PlayAvailability.UpdateAvailable => UpdateAvailability.UpdateAvailable,
+                    PlayAvailability.DeveloperTriggeredUpdateInProgress => UpdateAvailability.InProgress,
+                    PlayAvailability.UpdateNotAvailable => UpdateAvailability.UpdateNotAvailable,
+                    _ => UpdateAvailability.Unknown,
+                };
+                return new AppUpdateInfo(availability, info.AvailableVersionCode(), info.ClientVersionStalenessDays()?.IntValue() ?? 0,
+                    info.IsUpdateTypeAllowed(PlayModel.AppUpdateType.Immediate), info.IsUpdateTypeAllowed(PlayModel.AppUpdateType.Flexible), null)
+                { IsDownloaded = info.InstallStatus() == PlayModel.InstallStatus.Downloaded };
+            }
+            catch (Exception ex) { return new(UpdateAvailability.Unknown, 0, 0, false, false, ex.Message); }
         }
 
         /// <inheritdoc/>
@@ -117,28 +110,6 @@ namespace AndroidAppUpdateBridge.Interop
         public void CompleteFlexibleUpdate() => _bridge.CompleteFlexibleUpdate();
 
         // ── Listener implementations ──
-
-        private sealed class UpdateInfoListenerImpl : Java.Lang.Object,
-            global::Com.Exzilegames.Appupdatebridge.AppUpdateBridge.IUpdateInfoListener
-        {
-            private readonly Action<int, int, int, bool, bool> _onUpdateInfo;
-            private readonly Action<string?> _onError;
-
-            public UpdateInfoListenerImpl(
-                Action<int, int, int, bool, bool> onUpdateInfo,
-                Action<string?> onError)
-            {
-                _onUpdateInfo = onUpdateInfo;
-                _onError = onError;
-            }
-
-            public void OnUpdateInfo(int updateAvailability, int availableVersionCode, int staleDays,
-                                     bool immediateAllowed, bool flexibleAllowed)
-                => _onUpdateInfo(updateAvailability, availableVersionCode, staleDays,
-                                 immediateAllowed, flexibleAllowed);
-
-            public void OnError(string? message) => _onError(message);
-        }
 
         private sealed class UpdateResultListenerImpl : Java.Lang.Object,
             global::Com.Exzilegames.Appupdatebridge.AppUpdateBridge.IUpdateResultListener

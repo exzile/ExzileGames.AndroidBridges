@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net10.0-android36.0</TargetFrameworks>
     <RootNamespace>AndroidPlayGamesBridge</RootNamespace>
+    <Version>1.2.0-preview.1</Version>
     <PackageId>ExzileGames.AndroidPlayGamesBridge</PackageId>
     <Description>Java bridge for Google Play Games Services v2 APIs missing from the Xamarin.GooglePlayServices.Games.V2 NuGet bindings. Exposes SnapshotsClient (cloud saves), PlayersClient (player info), and RecallClient via compiled Java source and C# JNI interop.</Description>
     <PackageTags>android;google-play-games;play-games-services;snapshots;cloud-save;monogame;maui;xamarin;dotnet-android</PackageTags>

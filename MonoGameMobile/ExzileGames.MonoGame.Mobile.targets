@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android'">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/GuardedAndroidGameActivity.cs" Link="Mobile/GuardedAndroidGameActivity.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios'">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/IosGraphicsGuard.cs" Link="Mobile/IosGraphicsGuard.cs" />
+  </ItemGroup>
+</Project>

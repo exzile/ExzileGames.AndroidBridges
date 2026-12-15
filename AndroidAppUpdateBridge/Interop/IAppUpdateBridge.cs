@@ -84,7 +84,10 @@ namespace AndroidAppUpdateBridge.Interop
         int StaleDays,
         bool ImmediateAllowed,
         bool FlexibleAllowed,
-        string? Message);
+        string? Message)
+    {
+        public bool IsDownloaded { get; init; }
+    }
 
     /// <summary>
     /// Outcome of an update flow started by
