@@ -116,6 +116,14 @@ jobs:
             -p:Version=${{ steps.version.outputs.version }} \
             -o ./artifacts
 
+      - name: Pack MonoGameMobile
+        if: inputs.package_set != 'billing-and-ads'
+        # Source package with its own preview version (MonoGameMobile.csproj), used by every MonoGame mobile game.
+        run: |
+          dotnet pack MonoGameMobile/MonoGameMobile.csproj \
+            -c Release \
+            -o ./artifacts
+
       - name: Pack AndroidAppUpdateBridge
         if: inputs.package_set != 'billing-and-ads'
         run: |
