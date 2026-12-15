@@ -5,4 +5,8 @@
   <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios'">
     <Compile Include="$(MSBuildThisFileDirectory)../source/IosGraphicsGuard.cs" Link="Mobile/IosGraphicsGuard.cs" />
   </ItemGroup>
+  <!-- Opt-in AdMob for iOS heads: set ExzileIosAdMob=true and reference Cats.Google.iOS.AdMob and Cats.Google.iOS.UserMessagingPlatform. -->
+  <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' and '$(ExzileIosAdMob)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/IosAdMob.cs" Link="Mobile/IosAdMob.cs" />
+  </ItemGroup>
 </Project>
