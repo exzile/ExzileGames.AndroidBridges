@@ -83,7 +83,7 @@ public class WorkflowTests
         bridge.Verify(x => x.CompleteFlexibleUpdate(), Times.Once);
     }
 
-    sealed class MemoryStore : IMilestoneStore
+    sealed class MemoryStore : IConsentMilestoneStore
     {
         readonly HashSet<string> pending = [], sent = [];
         public bool WasSent(string name) => sent.Contains(name);

@@ -1,6 +1,6 @@
 namespace AndroidAnalyticsBridge.Interop;
 
-public interface IMilestoneStore
+public interface IConsentMilestoneStore
 {
     bool WasSent(string name);
     IEnumerable<string> Pending();
@@ -9,7 +9,7 @@ public interface IMilestoneStore
 }
 
 /// <summary>One instance per milestone store. Apply the game's consent decision before sending events.</summary>
-public sealed class ConsentMilestones(IAnalyticsBridge analytics, IMilestoneStore store)
+public sealed class ConsentMilestones(IAnalyticsBridge analytics, IConsentMilestoneStore store)
 {
     readonly object gate = new();
     bool? allowed;
@@ -51,7 +51,7 @@ public sealed class ConsentMilestones(IAnalyticsBridge analytics, IMilestoneStor
     public static ConsentMilestones ForActivity(Android.App.Activity activity, string preferencesName) =>
         new(new AndroidAnalyticsBridgeImpl(activity), new PreferenceStore(activity, preferencesName));
 
-    sealed class PreferenceStore(Android.App.Activity activity, string name) : IMilestoneStore
+    sealed class PreferenceStore(Android.App.Activity activity, string name) : IConsentMilestoneStore
     {
         readonly Android.Content.ISharedPreferences preferences =
             activity.GetSharedPreferences(name, Android.Content.FileCreationMode.Private)!;
