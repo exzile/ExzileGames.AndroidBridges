@@ -22,8 +22,14 @@
     <SentryRelease Condition="'$(SentryRelease)' == ''">$(SentryApplicationId)@$(ApplicationDisplayVersion)+$(ApplicationVersion)</SentryRelease>
     <SentryDistribution Condition="'$(SentryDistribution)' == ''">$(ApplicationVersion)</SentryDistribution>
   </PropertyGroup>
-  <ItemGroup Condition="'$(_ExzileMobileHead)' == 'true' and '$(SentryDsn)' != ''">
+  <PropertyGroup Condition="'$(_ExzileMobileHead)' == 'true' and '$(SentryDsn)' != ''">
+    <DefineConstants>$(DefineConstants);EXZILE_SENTRY</DefineConstants>
+  </PropertyGroup>
+  <!-- Always compiled into mobile heads so call sites build with or without Sentry; it is a no-op without a DSN. -->
+  <ItemGroup Condition="'$(_ExzileMobileHead)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)../source/MobileCrashReporting.cs" Link="Mobile/MobileCrashReporting.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_ExzileMobileHead)' == 'true' and '$(SentryDsn)' != ''">
     <AssemblyMetadata Include="SentryDsn" Value="$(SentryDsn)" />
     <AssemblyMetadata Include="SentryRelease" Value="$(SentryRelease)" />
     <AssemblyMetadata Include="SentryDistribution" Value="$(SentryDistribution)" />

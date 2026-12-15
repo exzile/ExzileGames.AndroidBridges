@@ -1,21 +1,26 @@
 #nullable enable
 using System;
+#if EXZILE_SENTRY
 using System.Linq;
 using System.Reflection;
 using Sentry;
+#endif
 
 namespace ExzileGames.MonoGame.Mobile;
 
 /// <summary>
 /// Shared Sentry crash reporting for Exzile Games mobile heads (Android and iOS).
-/// Compiled into the game when its project sets SentryDsn (see ExzileGames.MonoGame.Mobile.targets).
+/// Always compiled into mobile heads; Sentry is active only when the game sets SentryDsn and references
+/// the Sentry package (the targets then define EXZILE_SENTRY). Without a DSN every call is a no-op.
 /// Settings come from the game's own assembly metadata: SentryDsn, SentryRelease, SentryDistribution.
 /// Privacy defaults: no PII, no Logcat or screenshots, no performance tracing.
 /// </summary>
 internal static class MobileCrashReporting
 {
+#if EXZILE_SENTRY
     private static readonly object Gate = new();
     private static bool _started;
+#endif
     private static bool _active;
 
     /// <summary>True once Sentry has started for this process.</summary>
@@ -25,6 +30,7 @@ internal static class MobileCrashReporting
     /// <param name="game">Short game tag shown on every event, for example "germz".</param>
     internal static bool Initialize(string game)
     {
+#if EXZILE_SENTRY
         lock (Gate)
         {
             if (_started) return _active;
@@ -36,13 +42,27 @@ internal static class MobileCrashReporting
             var metadata = typeof(MobileCrashReporting).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToArray();
             string? Value(string key) => metadata.FirstOrDefault(item => item.Key == key)?.Value;
             string? dsn = Value("SentryDsn");
+            string? release = Value("SentryRelease");
+            string? distribution = Value("SentryDistribution");
+#if IOS
+            // iOS heads often keep the bundle id and versions only in Info.plist; read them at runtime
+            // when the build-time release is incomplete (for example "@+" or "id@+").
+            if (string.IsNullOrWhiteSpace(release) || release.StartsWith('@') || release.EndsWith('+') || release.Contains("@+"))
+            {
+                var bundle = Foundation.NSBundle.MainBundle;
+                string? version = bundle.ObjectForInfoDictionary("CFBundleShortVersionString")?.ToString();
+                string? build = bundle.ObjectForInfoDictionary("CFBundleVersion")?.ToString();
+                release = $"{bundle.BundleIdentifier}@{version}+{build}";
+                distribution = build;
+            }
+#endif
             if (string.IsNullOrWhiteSpace(dsn)) return false;
 
             SentrySdk.Init(options =>
             {
                 options.Dsn = dsn;
-                options.Release = Value("SentryRelease");
-                options.Distribution = Value("SentryDistribution");
+                options.Release = release;
+                options.Distribution = distribution;
 #if DEBUG
                 options.Environment = "development";
 #else
@@ -72,19 +92,25 @@ internal static class MobileCrashReporting
             Console.Error.WriteLine($"Crash reporting unavailable: {ex.GetType().Name}");
             return false;
         }
+#else
+        return false;
+#endif
     }
 
     /// <summary>Records a step that will be attached to the next report.</summary>
     internal static void Breadcrumb(string operation)
     {
+#if EXZILE_SENTRY
         if (!_active) return;
         try { SentrySdk.AddBreadcrumb(operation, "game", level: BreadcrumbLevel.Info); }
         catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); }
+#endif
     }
 
     /// <summary>Reports a handled exception. Set recovered when the game carried on after it.</summary>
     internal static void Capture(Exception exception, string operation, bool recovered = false)
     {
+#if EXZILE_SENTRY
         if (!_active) return;
         try
         {
@@ -95,14 +121,17 @@ internal static class MobileCrashReporting
             });
         }
         catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); }
+#endif
     }
 
     /// <summary>Sends pending reports, for example before the app is suspended.</summary>
     internal static void Flush(TimeSpan timeout)
     {
+#if EXZILE_SENTRY
         if (!_active) return;
         try { SentrySdk.Flush(timeout); }
         catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); }
+#endif
     }
 
 #if DEBUG
