@@ -4,7 +4,7 @@
     <RootNamespace>AndroidAnalyticsBridge</RootNamespace>
     <Version>1.2.0-preview.1</Version>
     <PackageId>ExzileGames.AndroidAnalyticsBridge</PackageId>
-    <Description>C# wrapper for Firebase Analytics on .NET Android. Provides a clean Dictionary-based event logging API over the Xamarin Firebase Analytics binding.</Description>
+    <Description>C# wrapper for Firebase Analytics on .NET Android. Provides a clean Dictionary-based event logging API over the Xamarin Firebase Analytics binding, plus consent-gated once-per-install acquisition milestones for ad campaigns.</Description>
     <PackageTags>android;firebase;analytics;events;monogame;maui;dotnet-android</PackageTags>
     <PackageProjectUrl>https://github.com/exzile/ExzileGames.AndroidBridges/tree/main/AndroidAnalyticsBridge</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -22,5 +22,6 @@
   </ItemGroup>
   <ItemGroup Condition="!$(TargetFramework.Contains('android'))">
     <Compile Remove="Interop\AndroidAnalyticsBridgeImpl.cs" />
+    <Compile Remove="Interop\SharedPreferencesMilestoneStore.cs" />
   </ItemGroup>
 </Project>

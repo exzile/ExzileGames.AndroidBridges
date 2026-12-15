@@ -69,6 +69,30 @@ AnalyticsBridgeManager.SetAnalyticsCollectionEnabled(false);
 string? instanceId = await AnalyticsBridgeManager.GetAppInstanceIdAsync();
 ```
 
+## Acquisition milestones (ad campaigns)
+
+`AcquisitionMilestones` tells players who actually played apart from installs that never opened the
+game: each gameplay milestone (tutorial finished, first catch) is logged **once per install**, and only
+after the consent form allows analytics. Milestones reached before consent is decided wait in
+`SharedPreferences`; a refusal discards them. Mark the events as key events in Firebase and import
+them into Google Ads as app-campaign conversions.
+
+```csharp
+using AndroidAnalyticsBridge.Interop;
+
+var milestones = new AcquisitionMilestones(
+    new AndroidAnalyticsBridgeImpl(ApplicationContext),
+    new SharedPreferencesMilestoneStore(ApplicationContext));   // file "acquisition-milestones"
+
+// From the consent flow (e.g. UMP's analytics_storage choice): true, false or null (undecided).
+ads.AnalyticsConsentChanged = milestones.ApplyConsent;
+
+// From gameplay code:
+milestones.Report("tutorial_complete");
+```
+
+Names must be valid Firebase event names (`AcquisitionMilestones.IsValidName`). `MemoryMilestoneStore`
+is an in-memory store for tests.
 ## Supported Parameter Types
 
 | C# Type | Firebase Bundle Method |

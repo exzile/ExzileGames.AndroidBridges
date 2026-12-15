@@ -25,6 +25,16 @@ namespace AndroidAnalyticsBridge.Interop
             _analytics = FirebaseAnalytics.GetInstance(activity);
         }
 
+        /// <summary>
+        /// Initializes a new instance of <see cref="AndroidAnalyticsBridgeImpl"/> from any Android context
+        /// (for example the application context, so it can be created before an activity exists).
+        /// </summary>
+        /// <param name="context">An Android <see cref="Android.Content.Context"/>.</param>
+        public AndroidAnalyticsBridgeImpl(Android.Content.Context context)
+        {
+            _analytics = FirebaseAnalytics.GetInstance(context);
+        }
+
         /// <inheritdoc/>
         public void LogEvent(string name, IDictionary<string, object>? parameters = null)
         {
