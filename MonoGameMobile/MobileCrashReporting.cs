@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 #if EXZILE_SENTRY
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Sentry;
@@ -121,6 +122,24 @@ internal static class MobileCrashReporting
             });
         }
         catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); }
+#endif
+    }
+
+#if EXZILE_SENTRY
+    private static readonly HashSet<string> CapturedOnce = new(StringComparer.Ordinal);
+#endif
+
+    /// <summary>
+    /// Reports a handled exception only the first time this operation fails in the process,
+    /// so a failure that repeats every frame or every retry does not flood Sentry.
+    /// </summary>
+    internal static void CaptureOnce(Exception exception, string operation, bool recovered = false)
+    {
+#if EXZILE_SENTRY
+        if (!_active) return;
+        lock (CapturedOnce)
+            if (!CapturedOnce.Add(operation)) return;
+        Capture(exception, operation, recovered);
 #endif
     }
 
