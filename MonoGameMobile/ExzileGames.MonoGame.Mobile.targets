@@ -17,12 +17,16 @@
   -->
   <PropertyGroup>
     <_ExzileMobileHead Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' or '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios'">true</_ExzileMobileHead>
+    <!-- Override SentryApplicationId when the head has no ApplicationId (for example an iOS head that keeps it in Info.plist). -->
+    <SentryApplicationId Condition="'$(SentryApplicationId)' == ''">$(ApplicationId)</SentryApplicationId>
+    <SentryRelease Condition="'$(SentryRelease)' == ''">$(SentryApplicationId)@$(ApplicationDisplayVersion)+$(ApplicationVersion)</SentryRelease>
+    <SentryDistribution Condition="'$(SentryDistribution)' == ''">$(ApplicationVersion)</SentryDistribution>
   </PropertyGroup>
   <ItemGroup Condition="'$(_ExzileMobileHead)' == 'true' and '$(SentryDsn)' != ''">
     <Compile Include="$(MSBuildThisFileDirectory)../source/MobileCrashReporting.cs" Link="Mobile/MobileCrashReporting.cs" />
     <AssemblyMetadata Include="SentryDsn" Value="$(SentryDsn)" />
-    <AssemblyMetadata Include="SentryRelease" Value="$(ApplicationId)@$(ApplicationDisplayVersion)+$(ApplicationVersion)" />
-    <AssemblyMetadata Include="SentryDistribution" Value="$(ApplicationVersion)" />
+    <AssemblyMetadata Include="SentryRelease" Value="$(SentryRelease)" />
+    <AssemblyMetadata Include="SentryDistribution" Value="$(SentryDistribution)" />
   </ItemGroup>
   <Target Name="ExzileCheckCrashReporting" BeforeTargets="PrepareForBuild"
           Condition="'$(_ExzileMobileHead)' == 'true' and '$(Configuration)' == 'Release' and '$(ExzileAllowNoCrashReporting)' != 'true'">
