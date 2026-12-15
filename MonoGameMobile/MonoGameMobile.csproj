@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ExzileGames.MonoGame.Mobile</PackageId>
-    <Version>1.0.0-preview.3</Version>
-    <Description>Mobile startup and lifecycle guards for MonoGame 3.8.6.1, plus opt-in AdMob for iOS (ExzileIosAdMob=true).</Description>
+    <Version>1.0.0-preview.4</Version>
+    <Description>Mobile startup and lifecycle guards for MonoGame 3.8.6.1, plus opt-in AdMob for iOS (ExzileIosAdMob=true) and shared Sentry crash reporting (set SentryDsn).</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>

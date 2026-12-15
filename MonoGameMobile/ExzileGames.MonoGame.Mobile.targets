@@ -9,4 +9,24 @@
   <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' and '$(ExzileIosAdMob)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)../source/IosAdMob.cs" Link="Mobile/IosAdMob.cs" />
   </ItemGroup>
+
+  <!--
+    Shared Sentry crash reporting (Android and iOS heads).
+    Turn on by setting SentryDsn to the game's Sentry project DSN and referencing the Sentry package.
+    Release builds of mobile heads must have a DSN unless ExzileAllowNoCrashReporting=true.
+  -->
+  <PropertyGroup>
+    <_ExzileMobileHead Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' or '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios'">true</_ExzileMobileHead>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_ExzileMobileHead)' == 'true' and '$(SentryDsn)' != ''">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/MobileCrashReporting.cs" Link="Mobile/MobileCrashReporting.cs" />
+    <AssemblyMetadata Include="SentryDsn" Value="$(SentryDsn)" />
+    <AssemblyMetadata Include="SentryRelease" Value="$(ApplicationId)@$(ApplicationDisplayVersion)+$(ApplicationVersion)" />
+    <AssemblyMetadata Include="SentryDistribution" Value="$(ApplicationVersion)" />
+  </ItemGroup>
+  <Target Name="ExzileCheckCrashReporting" BeforeTargets="PrepareForBuild"
+          Condition="'$(_ExzileMobileHead)' == 'true' and '$(Configuration)' == 'Release' and '$(ExzileAllowNoCrashReporting)' != 'true'">
+    <Error Condition="'$(SentryDsn)' == ''"
+           Text="Release builds must set SentryDsn to this game's Sentry project DSN (shared Exzile Games Sentry organization). Set ExzileAllowNoCrashReporting=true to opt out." />
+  </Target>
 </Project>

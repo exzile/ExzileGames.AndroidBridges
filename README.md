@@ -14,7 +14,8 @@ Each package compiles Java source directly into your Android app and exposes nat
 | [AndroidReviewBridge](AndroidReviewBridge/) | `ExzileGames.AndroidReviewBridge` | Google Play In-App Review API: trigger the review prompt async |
 | [AndroidConsentBridge](AndroidConsentBridge/) | `ExzileGames.AndroidConsentBridge` | UMP v4 consent collection for GDPR/CCPA — call before showing any ads |
 | [AndroidFcmBridge](AndroidFcmBridge/) | `ExzileGames.AndroidFcmBridge` | Firebase Cloud Messaging: token retrieval, topic subscriptions, push message callbacks |
-| [AndroidCrashlyticsBridge](AndroidCrashlyticsBridge/) | `ExzileGames.AndroidCrashlyticsBridge` | Firebase Crashlytics with proper C# exception type grouping |
+| [AndroidCrashlyticsBridge](AndroidCrashlyticsBridge/) | `ExzileGames.AndroidCrashlyticsBridge` | **Deprecated** — Exzile Games crash reporting uses Sentry via `ExzileGames.MonoGame.Mobile`. Kept only for existing references. |
+| [MonoGameMobile](MonoGameMobile/) | `ExzileGames.MonoGame.Mobile` | Source package for MonoGame mobile heads: startup/lifecycle guards, opt-in iOS AdMob (`ExzileIosAdMob=true`), and shared Sentry crash reporting (`MobileCrashReporting`; set `SentryDsn` and reference `Sentry`). Release builds require a DSN unless `ExzileAllowNoCrashReporting=true`. |
 | [AndroidAppUpdateBridge](AndroidAppUpdateBridge/) | `ExzileGames.AndroidAppUpdateBridge` | Google Play In-App Updates: immediate and flexible update flows |
 | [AndroidAnalyticsBridge](AndroidAnalyticsBridge/) | `ExzileGames.AndroidAnalyticsBridge` | Firebase Analytics with `Dictionary<string, object>` event API |
 | [AndroidRemoteConfigBridge](AndroidRemoteConfigBridge/) | `ExzileGames.AndroidRemoteConfigBridge` | Firebase Remote Config with typed value access and clean async fetch |
