@@ -20,7 +20,9 @@ internal sealed record EntitlementOptions(
     string? AppleIssuerId,
     string? ApplePrivateKeyPem,
     string AppleBundleId,
-    string? FirestoreProject)
+    string? FirestoreProject,
+    string? RtdnAudience = null,
+    string? RtdnServiceAccount = null)
 {
     public static EntitlementOptions? FromEnvironment() => From(Environment.GetEnvironmentVariable);
 
@@ -39,7 +41,10 @@ internal sealed record EntitlementOptions(
             Value(env, "APPLE_ISSUER_ID"),
             DecodePem(Value(env, "APPLE_PRIVATE_KEY")),
             Value(env, "APPLE_BUNDLE_ID") ?? package,
-            Value(env, "ENTITLEMENT_FIRESTORE_PROJECT"));
+            Value(env, "ENTITLEMENT_FIRESTORE_PROJECT"),
+            // Play refund notifications arrive by Pub/Sub push with an OIDC token for this audience and account.
+            Value(env, "RTDN_PUSH_AUDIENCE"),
+            Value(env, "RTDN_PUSH_SERVICE_ACCOUNT"));
     }
 
     public bool AppleConfigured => AppleKeyId is not null && AppleIssuerId is not null && ApplePrivateKeyPem is not null;

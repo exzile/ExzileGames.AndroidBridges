@@ -26,10 +26,15 @@ internal sealed record MessageReply([property: JsonPropertyName("message")] stri
 /// </summary>
 internal sealed class EntitlementHandlers(
     EntitlementOptions options, IEntitlementStore store, IPlayPurchases play, IAppleTransactions apple,
-    ILogger logger, Func<DateTimeOffset>? clock = null)
+    ILogger logger, Func<DateTimeOffset>? clock = null, IPushAuthenticator? push = null, AppleSignedData? appleData = null)
 {
     const long DayMs = 86_400_000;
     readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
+    readonly IPushAuthenticator pushAuth = push ?? new PubSubPushAuthenticator(options.RtdnAudience, options.RtdnServiceAccount);
+    readonly AppleSignedData appleSigned = appleData ?? AppleSignedData.Production();
+
+    // Refund/revocation notification types that end an entitlement (Play RTDN).
+    const int SubscriptionRevoked = 12, OneTimeProductCanceled = 2;
 
     public async Task<IResult> Android(JsonElement body, string client, CancellationToken cancel)
     {
@@ -39,7 +44,11 @@ internal sealed class EntitlementHandlers(
         try
         {
             if (!await store.ConsumeRateLimitAsync("android", client, now().ToUnixTimeMilliseconds())) return Reply(429, false, "Rate limit exceeded.");
-            if (!await store.ReservePurchaseAsync("android", token, product)) return Reply(409, false, "Purchase token replay detected.");
+            switch (await store.ReservePurchaseAsync("android", token, product))
+            {
+                case ReserveResult.Replay: return Reply(409, false, "Purchase token replay detected.");
+                case ReserveResult.Revoked: return Reply(200, false, "Purchase was refunded.");
+            }
             var answer = await play.CheckAsync(options.Package, product, token, isSubscription, cancel);
             if (answer.FailedStatus is int status)
             {
@@ -69,7 +78,11 @@ internal sealed class EntitlementHandlers(
         try
         {
             if (!await store.ConsumeRateLimitAsync("apple", client, now().ToUnixTimeMilliseconds())) return Reply(429, false, "Rate limit exceeded.");
-            if (!await store.ReservePurchaseAsync("apple", transaction, product)) return Reply(409, false, "Transaction replay detected.");
+            switch (await store.ReservePurchaseAsync("apple", transaction, product))
+            {
+                case ReserveResult.Replay: return Reply(409, false, "Transaction replay detected.");
+                case ReserveResult.Revoked: return Reply(200, false, "Purchase was refunded.");
+            }
             var answer = await apple.CheckAsync(transaction, cancel);
             if (answer.FailedStatus is int status)
             {
@@ -110,41 +123,74 @@ internal sealed class EntitlementHandlers(
         }
     }
 
-    public async Task<IResult> GooglePlayNotification(JsonElement body)
+    /// <summary>
+    /// Play Real-time Developer Notifications by Pub/Sub push. Only requests carrying our push subscription's OIDC
+    /// token count. Refunds (voided purchases), revoked subscriptions and cancelled one-time purchases revoke the
+    /// receipt; every other notification (renewals, new purchases, tests) is acknowledged and ignored.
+    /// </summary>
+    public async Task<IResult> GooglePlayNotification(JsonElement body, string? authorization, CancellationToken cancel = default)
     {
+        if (!await pushAuth.IsAuthenticAsync(authorization, cancel))
+            return Results.Json(new MessageReply("Unauthorized."), statusCode: 401);
         string? data = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("message", out var message) ? Text(message, "data") : null;
         if (data is null) return Results.Json(new MessageReply("Missing Pub/Sub message data."), statusCode: 400);
         try
         {
             using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(data)));
-            string? token = Es256.FindString(doc.RootElement, "purchaseToken");
-            string? product = Es256.FindString(doc.RootElement, "subscriptionId") ?? Es256.FindString(doc.RootElement, "sku");
-            if (token is not null && product is not null) await store.UpdatePurchaseAsync("android", token, product, "revoked");
+            var root = doc.RootElement;
+            if (Text(root, "packageName") is { } package && package != options.Package) return Results.NoContent();
+            string? revoke = null;
+            if (root.TryGetProperty("voidedPurchaseNotification", out var voided))
+                revoke = Text(voided, "purchaseToken");
+            else if (root.TryGetProperty("subscriptionNotification", out var sub) && Type(sub) == SubscriptionRevoked)
+                revoke = Text(sub, "purchaseToken");
+            else if (root.TryGetProperty("oneTimeProductNotification", out var oneTime) && Type(oneTime) == OneTimeProductCanceled)
+                revoke = Text(oneTime, "purchaseToken");
+            if (revoke is not null)
+            {
+                await store.SetStatusAsync("android", revoke, "revoked");
+                logger.LogInformation("Play purchase revoked by RTDN");
+            }
             return Results.NoContent();
         }
-        catch (Exception e)
+        catch (Exception e) when (e is FormatException or JsonException)
         {
             logger.LogError(e, "Google Play RTDN parse error");
             return Results.Json(new MessageReply("Invalid notification."), statusCode: 400);
         }
+
+        static int? Type(JsonElement n) =>
+            n.TryGetProperty("notificationType", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetInt32() : null;
     }
 
+    /// <summary>
+    /// App Store Server Notifications v2. The payload and its transaction info must be signed by Apple's chain;
+    /// REFUND and REVOKE revoke the receipt, REFUND_REVERSED restores it, anything else is acknowledged.
+    /// </summary>
     public async Task<IResult> AppStoreNotification(JsonElement body)
     {
         string? signed = Text(body, "signedPayload");
         if (signed is null) return Results.Json(new MessageReply("Missing signedPayload."), statusCode: 400);
         try
         {
-            var payload = Es256.UnverifiedPayload(signed);
-            string? transaction = Es256.FindString(payload, "originalTransactionId") ?? Es256.FindString(payload, "transactionId");
-            string? product = Es256.FindString(payload, "productId");
-            if (transaction is not null && product is not null) await store.UpdatePurchaseAsync("apple", transaction, product, "revoked");
+            var payload = appleSigned.Verify(signed);
+            string? type = Text(payload, "notificationType");
+            if (!payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return Results.NoContent();
+            if (Text(data, "bundleId") is { } bundle && bundle != options.AppleBundleId) return Results.NoContent();
+            string? status = type switch { "REFUND" or "REVOKE" => "revoked", "REFUND_REVERSED" => "active", _ => null };
+            if (status is null || Text(data, "signedTransactionInfo") is not { } signedTransaction) return Results.NoContent();
+
+            var transaction = appleSigned.Verify(signedTransaction);
+            // The app validates by transactionId; record both ids so either lookup sees the change.
+            foreach (string? id in new[] { Text(transaction, "transactionId"), Text(transaction, "originalTransactionId") }.Distinct())
+                if (id is not null) await store.SetStatusAsync("apple", id, status);
+            logger.LogInformation("App Store {Type} applied", type);
             return Results.NoContent();
         }
-        catch (Exception e)
+        catch (SignedDataException e)
         {
-            logger.LogError(e, "App Store notification parse error");
-            return Results.Json(new MessageReply("Invalid notification."), statusCode: 400);
+            logger.LogWarning("Rejected App Store notification: {Reason}", e.Message);
+            return Results.Json(new MessageReply("Unverified notification."), statusCode: 401);
         }
     }
 

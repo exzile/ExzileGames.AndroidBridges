@@ -8,11 +8,18 @@ namespace ExzileGames.Integrity;
 /// field names) is the one Vexio3D's Firebase functions wrote, so both services can share one database while
 /// installed apps move over.
 /// </summary>
+internal enum ReserveResult { Reserved, Replay, Revoked }
+
 internal interface IEntitlementStore
 {
-    /// <summary>Claims a receipt for a product; false when the same token was already seen for another product (replay).</summary>
-    Task<bool> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId);
+    /// <summary>
+    /// Claims a receipt for a product: Replay when the same token was already seen for another product, Revoked when
+    /// a refund notification already revoked it (a refunded purchase never validates again).
+    /// </summary>
+    Task<ReserveResult> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId);
     Task UpdatePurchaseAsync(string platform, string tokenOrTransactionId, string productId, string status);
+    /// <summary>Sets a receipt's status without knowing its product (refund notifications may not carry one).</summary>
+    Task SetStatusAsync(string platform, string tokenOrTransactionId, string status);
     /// <summary>Counts a request; false when the client is over the limit for this route.</summary>
     Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs);
     /// <summary>The trial's start time, recording <paramref name="nowMs"/> on the first call for this install.</summary>
@@ -31,15 +38,17 @@ internal static class EntitlementRecords
 
 internal sealed class FirestoreEntitlementStore(FirestoreDb db) : IEntitlementStore
 {
-    public Task<bool> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId)
+    public Task<ReserveResult> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId)
     {
         var doc = db.Collection("purchaseReceipts").Document(EntitlementRecords.PurchaseId(platform, tokenOrTransactionId));
         return db.RunTransactionAsync(async tx =>
         {
             var snap = await tx.GetSnapshotAsync(doc);
+            string? status = snap.Exists && snap.TryGetValue("status", out string s) ? s : null;
+            if (status == "revoked") return ReserveResult.Revoked;
             if (snap.Exists && snap.TryGetValue("productId", out string existingProduct) && existingProduct != productId)
-                return false;
-            string status = snap.Exists && snap.TryGetValue("status", out string s) ? s : "pending";
+                return ReserveResult.Replay;
+            status ??= "pending";
             object firstSeen = snap.Exists && snap.TryGetValue("firstSeenAt", out Timestamp first) ? first : FieldValue.ServerTimestamp;
             tx.Set(doc, new Dictionary<string, object>
             {
@@ -49,7 +58,7 @@ internal sealed class FirestoreEntitlementStore(FirestoreDb db) : IEntitlementSt
                 ["firstSeenAt"] = firstSeen,
                 ["lastSeenAt"] = FieldValue.ServerTimestamp,
             }, SetOptions.MergeAll);
-            return true;
+            return ReserveResult.Reserved;
         });
     }
 
@@ -58,6 +67,14 @@ internal sealed class FirestoreEntitlementStore(FirestoreDb db) : IEntitlementSt
         {
             ["platform"] = platform,
             ["productId"] = productId,
+            ["status"] = status,
+            ["updatedAt"] = FieldValue.ServerTimestamp,
+        }, SetOptions.MergeAll);
+
+    public Task SetStatusAsync(string platform, string tokenOrTransactionId, string status) =>
+        db.Collection("purchaseReceipts").Document(EntitlementRecords.PurchaseId(platform, tokenOrTransactionId)).SetAsync(new Dictionary<string, object>
+        {
+            ["platform"] = platform,
             ["status"] = status,
             ["updatedAt"] = FieldValue.ServerTimestamp,
         }, SetOptions.MergeAll);

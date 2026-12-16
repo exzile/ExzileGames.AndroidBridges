@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using ExzileGames.Integrity;
@@ -19,18 +20,27 @@ public class EntitlementTests
         public readonly Dictionary<string, long> Trials = new();
         public int Calls;
         public bool Limited;
-        public Task<bool> ReservePurchaseAsync(string platform, string id, string product)
+        public Task<ReserveResult> ReservePurchaseAsync(string platform, string id, string product)
         {
             string key = EntitlementRecords.PurchaseId(platform, id);
-            if (Receipts.TryGetValue(key, out var r) && r.Product != product) return Task.FromResult(false);
+            if (Receipts.TryGetValue(key, out var r) && r.Status == "revoked") return Task.FromResult(ReserveResult.Revoked);
+            if (Receipts.TryGetValue(key, out r) && r.Product is not null && r.Product != product) return Task.FromResult(ReserveResult.Replay);
             Receipts[key] = (product, Receipts.TryGetValue(key, out var e) ? e.Status : "pending");
-            return Task.FromResult(true);
+            return Task.FromResult(ReserveResult.Reserved);
         }
         public Task UpdatePurchaseAsync(string platform, string id, string product, string status)
         {
             Receipts[EntitlementRecords.PurchaseId(platform, id)] = (product, status);
             return Task.CompletedTask;
         }
+        public Task SetStatusAsync(string platform, string id, string status)
+        {
+            string key = EntitlementRecords.PurchaseId(platform, id);
+            Receipts[key] = (Receipts.TryGetValue(key, out var e) ? e.Product : null!, status);
+            return Task.CompletedTask;
+        }
+        public string? Status(string platform, string id) =>
+            Receipts.TryGetValue(EntitlementRecords.PurchaseId(platform, id), out var r) ? r.Status : null;
         public Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs) { Calls++; return Task.FromResult(!Limited); }
         public Task<long> StartTrialAsync(string trialId, string platform, long nowMs)
         {
@@ -67,8 +77,56 @@ public class EntitlementTests
         _ => null,
     })!;
 
+    sealed class FakePush : IPushAuthenticator
+    {
+        public Task<bool> IsAuthenticAsync(string? authorization, CancellationToken cancel) => Task.FromResult(authorization == "Bearer good");
+    }
+
+    // A stand-in for Apple's PKI: root -> intermediate (Apple's intermediate marker) -> leaf (App Store marker).
+    sealed record TestPki(X509Certificate2 Root, X509Certificate2 Intermediate, X509Certificate2 Leaf, ECDsa LeafKey)
+    {
+        public static TestPki Create(bool markers = true)
+        {
+            var from = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
+            var to = from.AddYears(10);
+            var rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var rootReq = new CertificateRequest("CN=Test Root", rootKey, HashAlgorithmName.SHA256);
+            rootReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            rootReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+            var root = rootReq.CreateSelfSigned(from, to);
+
+            var midKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var midReq = new CertificateRequest("CN=Test WWDR", midKey, HashAlgorithmName.SHA256);
+            midReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+            midReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+            if (markers) midReq.CertificateExtensions.Add(new X509Extension(AppleSignedData.IntermediateOid, [0x05, 0x00], false));
+            var mid = midReq.Create(root, from, to, [1]).CopyWithPrivateKey(midKey);
+
+            var leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var leafReq = new CertificateRequest("CN=Test Store Signing", leafKey, HashAlgorithmName.SHA256);
+            leafReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+            if (markers) leafReq.CertificateExtensions.Add(new X509Extension(AppleSignedData.LeafOid, [0x05, 0x00], false));
+            var leaf = leafReq.Create(mid, from, to, [2]);
+            return new TestPki(root, mid, leaf, leafKey);
+        }
+
+        public string Sign(string payloadJson)
+        {
+            var header = new Dictionary<string, object>
+            {
+                ["alg"] = "ES256",
+                ["x5c"] = new[] { Leaf, Intermediate, Root }.Select(c => Convert.ToBase64String(c.RawData)).ToArray(),
+            };
+            using var payload = JsonDocument.Parse(payloadJson);
+            return Es256.Sign(header, payload.RootElement, LeafKey.ExportPkcs8PrivateKeyPem());
+        }
+    }
+
+    static readonly TestPki Pki = TestPki.Create();
+
     static EntitlementHandlers Handlers(MemoryStore store, IPlayPurchases? play = null, IAppleTransactions? apple = null, bool appleOn = true) =>
-        new(Options(appleOn), store, play ?? new FakePlay(new(true)), apple ?? new FakeApple(new(true)), NullLogger.Instance, () => Now);
+        new(Options(appleOn), store, play ?? new FakePlay(new(true)), apple ?? new FakeApple(new(true)), NullLogger.Instance, () => Now,
+            new FakePush(), new AppleSignedData(Pki.Root, () => Now));
 
     static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -193,23 +251,107 @@ public class EntitlementTests
         Assert.Equal(400, Read<ValidationReply>(await h.StartTrial(Json("""{"installId":"short"}"""), "c")).Status);
     }
 
+    static JsonElement Rtdn(string json) =>
+        Json("{\"message\":{\"data\":\"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)) + "\"}}");
+
     [Fact]
-    public async Task RefundNotificationsRevokeTheReceipt()
+    public async Task PlayRefundRevokesTheReceiptAndItNeverValidatesAgain()
     {
         var store = new MemoryStore();
         var h = Handlers(store);
-        string rtdn = Convert.ToBase64String(Encoding.UTF8.GetBytes(
-            """{"packageName":"com.exzile.vexio3d","subscriptionNotification":{"notificationType":12,"purchaseToken":"tok-9","subscriptionId":"pro_monthly"}}"""));
-        Assert.IsType<NoContent>(await h.GooglePlayNotification(Json("{\"message\":{\"data\":\"" + rtdn + "\"}}")));
-        Assert.Equal(("pro_monthly", "revoked"), store.Receipts[EntitlementRecords.PurchaseId("android", "tok-9")]);
+        var buy = Json("""{"purchaseToken":"tok-9","productId":"pro_lifetime","isSubscription":false}""");
+        Assert.True(Read<ValidationReply>(await h.Android(buy, "c", default)).Value.Valid);
 
-        string payload = Es256.Base64Url(Encoding.UTF8.GetBytes("""{"notificationType":"REFUND","data":{"signedTransactionInfo":"x","originalTransactionId":"1000","productId":"pro"}}"""));
-        Assert.IsType<NoContent>(await h.AppStoreNotification(Json("{\"signedPayload\":\"e30." + payload + ".sig\"}")));
-        Assert.Equal(("pro", "revoked"), store.Receipts[EntitlementRecords.PurchaseId("apple", "1000")]);
+        // A voided-purchase (refund) notification carries no product id.
+        Assert.IsType<NoContent>(await h.GooglePlayNotification(Rtdn(
+            """{"packageName":"com.exzile.vexio3d","voidedPurchaseNotification":{"purchaseToken":"tok-9","orderId":"GPA.1","productType":2,"refundType":1}}"""), "Bearer good"));
+        Assert.Equal("revoked", store.Status("android", "tok-9"));
 
-        Assert.Equal(400, Read<MessageReply>(await h.GooglePlayNotification(Json("{}"))).Status);
-        Assert.Equal(400, Read<MessageReply>(await h.AppStoreNotification(Json("""{"signedPayload":"bad"}"""))).Status);
+        var (status, again) = Read<ValidationReply>(await h.Android(buy, "c", default));
+        Assert.Equal(200, status);
+        Assert.False(again.Valid);
+        Assert.Equal("Purchase was refunded.", again.Message);
+        Assert.Null(again.EntitlementToken);
+        Assert.Equal("revoked", store.Status("android", "tok-9"));
     }
+
+    [Fact]
+    public async Task PlayNotificationsMustBeAuthenticAndOnlyRevocationsRevoke()
+    {
+        var store = new MemoryStore();
+        var h = Handlers(store);
+        var revoked = Rtdn("""{"packageName":"com.exzile.vexio3d","subscriptionNotification":{"notificationType":12,"purchaseToken":"tok-1","subscriptionId":"pro_monthly"}}""");
+
+        Assert.Equal(401, Read<MessageReply>(await h.GooglePlayNotification(revoked, null)).Status);
+        Assert.Equal(401, Read<MessageReply>(await h.GooglePlayNotification(revoked, "Bearer forged")).Status);
+        Assert.Null(store.Status("android", "tok-1"));
+
+        // Renewals and purchases must not revoke; neither must another app's notifications.
+        await h.GooglePlayNotification(Rtdn("""{"packageName":"com.exzile.vexio3d","subscriptionNotification":{"notificationType":2,"purchaseToken":"tok-2","subscriptionId":"pro_monthly"}}"""), "Bearer good");
+        await h.GooglePlayNotification(Rtdn("""{"packageName":"com.exzile.vexio3d","oneTimeProductNotification":{"notificationType":1,"purchaseToken":"tok-3","sku":"pro"}}"""), "Bearer good");
+        await h.GooglePlayNotification(Rtdn("""{"packageName":"com.other.app","voidedPurchaseNotification":{"purchaseToken":"tok-4"}}"""), "Bearer good");
+        await h.GooglePlayNotification(Rtdn("""{"version":"1.0","packageName":"com.exzile.vexio3d","testNotification":{"version":"1.0"}}"""), "Bearer good");
+        Assert.Empty(store.Receipts);
+
+        Assert.IsType<NoContent>(await h.GooglePlayNotification(revoked, "Bearer good"));
+        Assert.Equal("revoked", store.Status("android", "tok-1"));
+        Assert.Equal(400, Read<MessageReply>(await h.GooglePlayNotification(Json("{}"), "Bearer good")).Status);
+    }
+
+    [Fact]
+    public async Task UnconfiguredPushAuthRejectsEverything() =>
+        Assert.False(await new PubSubPushAuthenticator(null, null).IsAuthenticAsync("Bearer anything", default));
+
+    static string AppleNotification(TestPki pki, string type, string transactionId, string bundle = "com.exzile.vexio3d") =>
+        pki.Sign("{\"notificationType\":\"" + type + "\",\"data\":{\"bundleId\":\"" + bundle + "\",\"signedTransactionInfo\":\"" +
+            pki.Sign("{\"transactionId\":\"" + transactionId + "\",\"originalTransactionId\":\"" + transactionId + "\",\"productId\":\"pro\"}") + "\"}}");
+
+    [Fact]
+    public async Task AppleRefundRevokesAndReversalRestores()
+    {
+        var store = new MemoryStore();
+        var h = Handlers(store);
+        var buy = Json("""{"transactionId":"1000","productId":"pro"}""");
+        Assert.True(Read<ValidationReply>(await h.Apple(buy, "c", default)).Value.Valid);
+
+        Assert.IsType<NoContent>(await h.AppStoreNotification(Json("{\"signedPayload\":\"" + AppleNotification(Pki, "REFUND", "1000") + "\"}")));
+        Assert.Equal("revoked", store.Status("apple", "1000"));
+        var refused = Read<ValidationReply>(await h.Apple(buy, "c", default)).Value;
+        Assert.False(refused.Valid);
+        Assert.Equal("Purchase was refunded.", refused.Message);
+
+        Assert.IsType<NoContent>(await h.AppStoreNotification(Json("{\"signedPayload\":\"" + AppleNotification(Pki, "REFUND_REVERSED", "1000") + "\"}")));
+        Assert.True(Read<ValidationReply>(await h.Apple(buy, "c", default)).Value.Valid);
+
+        // Other notification types and other apps' notifications change nothing.
+        await h.AppStoreNotification(Json("{\"signedPayload\":\"" + AppleNotification(Pki, "DID_RENEW", "1000") + "\"}"));
+        await h.AppStoreNotification(Json("{\"signedPayload\":\"" + AppleNotification(Pki, "REFUND", "1000", "com.other.app") + "\"}"));
+        Assert.Equal("active", store.Status("apple", "1000"));
+    }
+
+    [Fact]
+    public async Task AppleNotificationsMustBeSignedByApplesChain()
+    {
+        var store = new MemoryStore();
+        var h = Handlers(store);
+        async Task<int> Post(string signed) => Read<MessageReply>(await h.AppStoreNotification(Json("{\"signedPayload\":\"" + signed + "\"}"))).Status;
+
+        string genuine = AppleNotification(Pki, "REFUND", "2000");
+        string[] parts = genuine.Split('.');
+        string tampered = parts[0] + "." + Es256.Base64Url(Encoding.UTF8.GetBytes("""{"notificationType":"REFUND","data":{"signedTransactionInfo":"x"}}""")) + "." + parts[2];
+
+        Assert.Equal(401, await Post(tampered));                                                  // payload changed after signing
+        Assert.Equal(401, await Post(AppleNotification(TestPki.Create(), "REFUND", "2000")));     // someone else's root
+        Assert.Equal(401, await Post(AppleNotification(TestPki.Create(markers: false), "REFUND", "2000")));
+        Assert.Equal(401, await Post("e30.e30.sig"));                                             // no certificate chain
+        Assert.Equal(401, await Post("bad"));
+        Assert.Equal(400, Read<MessageReply>(await h.AppStoreNotification(Json("{}"))).Status);
+        Assert.Empty(store.Receipts);
+    }
+
+    [Fact]
+    public void ProductionTrustsAppleRootG3() =>
+        Assert.NotNull(AppleSignedData.Production());
 
     [Theory] // The old v1 rule ("payment received") expressed on the v2 subscription states.
     [InlineData("SUBSCRIPTION_STATE_ACTIVE", "pro_monthly", 10, true)]
