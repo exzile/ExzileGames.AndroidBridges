@@ -10,6 +10,16 @@
     <Compile Include="$(MSBuildThisFileDirectory)../source/IosAdMob.cs" Link="Mobile/IosAdMob.cs" />
   </ItemGroup>
 
+  <!-- Opt-in Android services, compiled only when their switch is on, so games that leave them off are unaffected.
+       ExzilePlayIntegrity=true: Play Integrity for store actions (reference Xamarin.Google.Android.Play.Integrity).
+       ExzileFlexibleUpdate=true: Google Play in-app updates (reference ExzileGames.AndroidAppUpdateBridge). -->
+  <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' and '$(ExzilePlayIntegrity)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/IntegrityRequest.cs" Link="Mobile/IntegrityRequest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../source/AndroidPlayIntegrity.cs" Link="Mobile/AndroidPlayIntegrity.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' and '$(ExzileFlexibleUpdate)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)../source/AndroidFlexibleUpdate.cs" Link="Mobile/AndroidFlexibleUpdate.cs" />
+  </ItemGroup>
   <!--
     Shared Sentry crash reporting (Android and iOS heads).
     Turn on by setting SentryDsn to the game's Sentry project DSN and referencing the Sentry package.

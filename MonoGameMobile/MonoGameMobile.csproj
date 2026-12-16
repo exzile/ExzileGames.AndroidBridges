@@ -2,12 +2,14 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ExzileGames.MonoGame.Mobile</PackageId>
-    <Version>1.0.0-preview.8</Version>
-    <Description>Mobile startup and lifecycle guards for MonoGame 3.8.6.1, plus opt-in AdMob for iOS (ExzileIosAdMob=true) and shared Sentry crash reporting (set SentryDsn).</Description>
+    <Version>1.0.0-preview.9</Version>
+    <Description>Mobile startup and lifecycle guards for MonoGame 3.8.6.1, plus opt-in AdMob for iOS (ExzileIosAdMob=true) shared Sentry crash reporting (set SentryDsn), and opt-in Android Play Integrity (ExzilePlayIntegrity=true) and in-app updates (ExzileFlexibleUpdate=true).</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
     <None Update="*.targets" Pack="true" PackagePath="buildTransitive/" />
     <None Include="*.cs" Pack="true" PackagePath="source/" />
+    <!-- The verifier's request format, so clients and the IntegrityService hash identically. -->
+    <None Include="../IntegrityService/IntegrityRequest.cs" Pack="true" PackagePath="source/" />
   </ItemGroup>
 </Project>
