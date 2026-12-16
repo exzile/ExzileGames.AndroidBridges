@@ -36,7 +36,7 @@ entitlement token (ES256), server-clock free trials, and refund notifications, u
   Server Notifications v2) mark refunded receipts `revoked`.
 
 Records live in Firestore (`purchaseReceipts`, `trials`, `rateLimits`), keyed exactly like Vexio3D's former
-Firebase functions, which still serve older installs against the same database. Settings: `ENTITLEMENT_ISSUER`,
+Firebase functions (deleted 2026-12-16; source at Vexio3D tag `archive/validation-service-firebase`). Settings: `ENTITLEMENT_ISSUER`,
 `ENTITLEMENT_KID`, `ENTITLEMENT_TTL_DAYS` (7), `TRIAL_DURATION_DAYS` (14), `ENTITLEMENT_FIRESTORE_PROJECT`, and the
 secrets `ENTITLEMENT_PRIVATE_KEY`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_PRIVATE_KEY` (base64 PEM).
 
