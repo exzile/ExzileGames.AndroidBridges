@@ -155,8 +155,9 @@ internal sealed class EntitlementHandlers(
         }
         catch (Exception e) when (e is FormatException or JsonException)
         {
-            logger.LogError(e, "Google Play RTDN parse error");
-            return Results.Json(new MessageReply("Invalid notification."), statusCode: 400);
+            // Acknowledge it: Pub/Sub would otherwise redeliver an unreadable message forever.
+            logger.LogError(e, "Google Play RTDN parse error; message acknowledged and dropped");
+            return Results.NoContent();
         }
 
         static int? Type(JsonElement n) =>

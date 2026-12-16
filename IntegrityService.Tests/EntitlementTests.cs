@@ -296,6 +296,8 @@ public class EntitlementTests
         Assert.IsType<NoContent>(await h.GooglePlayNotification(revoked, "Bearer good"));
         Assert.Equal("revoked", store.Status("android", "tok-1"));
         Assert.Equal(400, Read<MessageReply>(await h.GooglePlayNotification(Json("{}"), "Bearer good")).Status);
+        // Unreadable data is acknowledged (204) so Pub/Sub stops redelivering it.
+        Assert.IsType<NoContent>(await h.GooglePlayNotification(Json("""{"message":{"data":"bm90IGpzb24="}}"""), "Bearer good"));
     }
 
     [Fact]
