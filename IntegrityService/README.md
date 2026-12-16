@@ -19,9 +19,10 @@ decode it. So each game keeps its verifier in its own project, all built from th
 | --- | --- | --- | --- |
 | Germz | `germz-integrity` (us-central1) | `germz-integrity` | `com.exzilegames.germz` |
 | Creature Breakout 3D | `creature-breakout-integrity` (us-central1) | `monster-rampage-ccabe` | `com.monsterrampage.game` |
+| Coin Clipper | `coinclipper-integrity-service` (us-central1) | `coin-clipper-exzile` | `com.exzile.coinclipper` |
 | Old School Fishing | `fishing-integrity` (us-east1) | project 497006139129 | still its own copy; move when its next release ships |
 
-Coin Clipper verifies with Firebase App Check instead and isn't served by this service.
+Coin Clipper sends its package and has no registered prefix, so its requests hash as `com.exzile.coinclipper:store:v1`.
 
 The service account needs "View financial data" for its game in Play Console.
 
