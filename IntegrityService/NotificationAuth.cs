@@ -95,8 +95,9 @@ internal sealed class PubSubPushAuthenticator(string? audience, string? serviceA
                 new GoogleJsonWebSignature.ValidationSettings { Audience = [audience] });
             return payload.EmailVerified && string.Equals(payload.Email, serviceAccount, StringComparison.OrdinalIgnoreCase);
         }
-        catch (InvalidJwtException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
+            // InvalidJwtException for bad tokens, but garbage can also surface as Format/Json/Argument errors.
             return false;
         }
     }

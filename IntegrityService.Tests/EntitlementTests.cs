@@ -304,6 +304,15 @@ public class EntitlementTests
     public async Task UnconfiguredPushAuthRejectsEverything() =>
         Assert.False(await new PubSubPushAuthenticator(null, null).IsAuthenticAsync("Bearer anything", default));
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Basic abc")]
+    [InlineData("Bearer abc.def.ghi")]
+    [InlineData("Bearer not-a-jwt")]
+    public async Task GarbagePushTokensAreRejectedNotErrors(string? authorization) =>
+        Assert.False(await new PubSubPushAuthenticator("https://x/googlePlayNotification", "rtdn-push@p.iam.gserviceaccount.com")
+            .IsAuthenticAsync(authorization, default));
+
     static string AppleNotification(TestPki pki, string type, string transactionId, string bundle = "com.exzile.vexio3d") =>
         pki.Sign("{\"notificationType\":\"" + type + "\",\"data\":{\"bundleId\":\"" + bundle + "\",\"signedTransactionInfo\":\"" +
             pki.Sign("{\"transactionId\":\"" + transactionId + "\",\"originalTransactionId\":\"" + transactionId + "\",\"productId\":\"pro\"}") + "\"}}");
