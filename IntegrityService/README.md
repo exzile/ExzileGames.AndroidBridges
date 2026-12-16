@@ -24,6 +24,37 @@ decode it. So each game keeps its verifier in its own project, all built from th
 
 Coin Clipper sends its package and has no registered prefix, so its requests hash as `com.exzile.coinclipper:store:v1`.
 
+## Entitlements (apps that sell "Pro")
+
+Setting `ENTITLEMENT_PACKAGE` on a deployment adds store receipt validation that returns a signed "pro"
+entitlement token (ES256), server-clock free trials, and refund notifications, under `/v1/entitlements`:
+
+- `POST /android` `{purchaseToken, productId, isSubscription}` and `POST /apple` `{transactionId, productId}`
+  → `{valid, message, entitlementToken?}`
+- `POST /startTrial` `{installId, platform}` → `{valid, message, trialExpiresAt, entitlementToken?}`
+- `POST /googlePlayNotification` (Pub/Sub push of Play RTDN) and `POST /appStoreNotification` (App Store
+  Server Notifications v2) mark refunded receipts `revoked`.
+
+Records live in Firestore (`purchaseReceipts`, `trials`, `rateLimits`), keyed exactly like Vexio3D's former
+Firebase functions, which still serve older installs against the same database. Settings: `ENTITLEMENT_ISSUER`,
+`ENTITLEMENT_KID`, `ENTITLEMENT_TTL_DAYS` (7), `TRIAL_DURATION_DAYS` (14), `ENTITLEMENT_FIRESTORE_PROJECT`, and the
+secrets `ENTITLEMENT_PRIVATE_KEY`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_PRIVATE_KEY` (base64 PEM).
+
+| App | Cloud Run service | Project | Base URL the app uses |
+| --- | --- | --- | --- |
+| Vexio3D | `vexio3d-entitlements` (us-central1) | `vexio3d` | `https://vexio3d-entitlements-750559296754.us-central1.run.app/v1/entitlements` |
+
+```
+gcloud run deploy vexio3d-entitlements --source IntegrityService --region us-central1 --project vexio3d \
+  --service-account 750559296754-compute@developer.gserviceaccount.com --allow-unauthenticated \
+  --set-env-vars ENTITLEMENT_PACKAGE=com.exzile.vexio3d,ENTITLEMENT_ISSUER=vexio3d-validation,ENTITLEMENT_FIRESTORE_PROJECT=vexio3d,GAMES=com.exzile.vexio3d,DEFAULT_PACKAGE=com.exzile.vexio3d \
+  --set-secrets ENTITLEMENT_PRIVATE_KEY=ENTITLEMENT_PRIVATE_KEY:1,APPLE_KEY_ID=APPLE_KEY_ID:1,APPLE_ISSUER_ID=APPLE_ISSUER_ID:1,APPLE_PRIVATE_KEY=APPLE_PRIVATE_KEY:1
+```
+
+Subscriptions use the Play v2 API: active, or cancelled with paid time left, for the validated product (the
+v1 "payment received" rule). Pin clients to Google's intermediate `WR2` and root `GTS Root R1`/`R4`, not the
+rotating leaf certificate.
+
 The service account needs "View financial data" for its game in Play Console.
 
 ## Deploy

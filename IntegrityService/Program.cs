@@ -10,8 +10,11 @@ using Google.Apis.Services;
 using Microsoft.AspNetCore.RateLimiting;
 using ExzileGames.Integrity;
 
+var entitlements = EntitlementOptions.FromEnvironment();
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024);
+// App Store refund notifications carry nested signed payloads with certificate chains, so entitlement
+// deployments accept larger bodies; the Play Integrity endpoints validate their own sizes either way.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = entitlements is null ? 16 * 1024 : 256 * 1024);
 builder.Services.AddSingleton(_ => CreateGoogleClient());
 builder.Services.AddSingleton(_ => PurchaseVerifier.CreateClient());
 builder.Services.AddRateLimiter(options =>
@@ -32,6 +35,35 @@ app.MapGet("/health", () => Results.NoContent());
 app.MapPost("/v1/verify", (IntegrityRequest request, IServiceProvider services, CancellationToken aborted) =>
     request.Action == IntegrityRequest.Purchase ? Task.FromResult(Results.BadRequest()) : Verify(request, services, aborted)).RequireRateLimiting("verify");
 app.MapPost("/v1/verify-purchase", VerifyPurchase).RequireRateLimiting("verify");
+if (entitlements is not null)
+{
+    var apple = new AppleTransactions(entitlements, new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+    Task<EntitlementHandlers>? ready = null;
+    var gate = new object();
+    // Connects to Firestore once; a failed connection is retried on the next request instead of being cached.
+    Task<EntitlementHandlers> Handlers()
+    {
+        lock (gate)
+        {
+            if (ready is null || ready.IsFaulted || ready.IsCanceled)
+                ready = Task.Run(async () => new EntitlementHandlers(entitlements,
+                    new FirestoreEntitlementStore(await Google.Cloud.Firestore.FirestoreDb.CreateAsync(entitlements.FirestoreProject)),
+                    new PlayPurchases(app.Services.GetRequiredService<Task<AndroidPublisherService>>()), apple, app.Logger));
+            return ready;
+        }
+    }
+    var group = app.MapGroup("/v1/entitlements");
+    group.MapPost("/android", async (System.Text.Json.JsonElement body, HttpContext http, CancellationToken aborted) =>
+        await (await Handlers()).Android(body, EntitlementHandlers.ClientOf(http), aborted));
+    group.MapPost("/apple", async (System.Text.Json.JsonElement body, HttpContext http, CancellationToken aborted) =>
+        await (await Handlers()).Apple(body, EntitlementHandlers.ClientOf(http), aborted));
+    group.MapPost("/startTrial", async (System.Text.Json.JsonElement body, HttpContext http) =>
+        await (await Handlers()).StartTrial(body, EntitlementHandlers.ClientOf(http)));
+    group.MapPost("/googlePlayNotification", async (System.Text.Json.JsonElement body) =>
+        await (await Handlers()).GooglePlayNotification(body));
+    group.MapPost("/appStoreNotification", async (System.Text.Json.JsonElement body) =>
+        await (await Handlers()).AppStoreNotification(body));
+}
 app.Run();
 
 static async Task<PlayIntegrityService> CreateGoogleClient()

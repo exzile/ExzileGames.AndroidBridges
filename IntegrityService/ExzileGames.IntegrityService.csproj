@@ -12,5 +12,7 @@
     <InternalsVisibleTo Include="ExzileGames.IntegrityService.Tests" />
     <PackageReference Include="Google.Apis.PlayIntegrity.v1" Version="1.78.0.4270" />
     <PackageReference Include="Google.Apis.AndroidPublisher.v3" Version="1.78.0.4333" />
+    <!-- Entitlement records (purchase receipts, trials, rate limits) for deployments with ENTITLEMENT_PACKAGE set. -->
+    <PackageReference Include="Google.Cloud.Firestore" Version="4.7.0" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,110 @@
+#nullable enable
+using Google.Cloud.Firestore;
+
+namespace ExzileGames.Integrity;
+
+/// <summary>
+/// Purchase receipts, trials and per-client rate limits. The Firestore layout (collections, document ids,
+/// field names) is the one Vexio3D's Firebase functions wrote, so both services can share one database while
+/// installed apps move over.
+/// </summary>
+internal interface IEntitlementStore
+{
+    /// <summary>Claims a receipt for a product; false when the same token was already seen for another product (replay).</summary>
+    Task<bool> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId);
+    Task UpdatePurchaseAsync(string platform, string tokenOrTransactionId, string productId, string status);
+    /// <summary>Counts a request; false when the client is over the limit for this route.</summary>
+    Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs);
+    /// <summary>The trial's start time, recording <paramref name="nowMs"/> on the first call for this install.</summary>
+    Task<long> StartTrialAsync(string trialId, string platform, long nowMs);
+}
+
+internal static class EntitlementRecords
+{
+    public const int RateLimitMax = 30;
+    public const long RateLimitWindowMs = 60_000;
+
+    public static string PurchaseId(string platform, string tokenOrTransactionId) => Es256.Sha256Hex($"{platform}:{tokenOrTransactionId}");
+    public static string TrialId(string installId) => Es256.Sha256Hex($"trial:{installId}");
+    public static string RateLimitId(string route, string client) => Es256.Sha256Hex($"{route}:{client}");
+}
+
+internal sealed class FirestoreEntitlementStore(FirestoreDb db) : IEntitlementStore
+{
+    public Task<bool> ReservePurchaseAsync(string platform, string tokenOrTransactionId, string productId)
+    {
+        var doc = db.Collection("purchaseReceipts").Document(EntitlementRecords.PurchaseId(platform, tokenOrTransactionId));
+        return db.RunTransactionAsync(async tx =>
+        {
+            var snap = await tx.GetSnapshotAsync(doc);
+            if (snap.Exists && snap.TryGetValue("productId", out string existingProduct) && existingProduct != productId)
+                return false;
+            string status = snap.Exists && snap.TryGetValue("status", out string s) ? s : "pending";
+            object firstSeen = snap.Exists && snap.TryGetValue("firstSeenAt", out Timestamp first) ? first : FieldValue.ServerTimestamp;
+            tx.Set(doc, new Dictionary<string, object>
+            {
+                ["platform"] = platform,
+                ["productId"] = productId,
+                ["status"] = status,
+                ["firstSeenAt"] = firstSeen,
+                ["lastSeenAt"] = FieldValue.ServerTimestamp,
+            }, SetOptions.MergeAll);
+            return true;
+        });
+    }
+
+    public Task UpdatePurchaseAsync(string platform, string tokenOrTransactionId, string productId, string status) =>
+        db.Collection("purchaseReceipts").Document(EntitlementRecords.PurchaseId(platform, tokenOrTransactionId)).SetAsync(new Dictionary<string, object>
+        {
+            ["platform"] = platform,
+            ["productId"] = productId,
+            ["status"] = status,
+            ["updatedAt"] = FieldValue.ServerTimestamp,
+        }, SetOptions.MergeAll);
+
+    public Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs)
+    {
+        var doc = db.Collection("rateLimits").Document(EntitlementRecords.RateLimitId(route, client));
+        return db.RunTransactionAsync(async tx =>
+        {
+            var snap = await tx.GetSnapshotAsync(doc);
+            long resetAt = Number(snap, "resetAt");
+            long count = nowMs > resetAt ? 0 : Number(snap, "count");
+            if (count >= EntitlementRecords.RateLimitMax && nowMs <= resetAt) return false;
+            tx.Set(doc, new Dictionary<string, object>
+            {
+                ["route"] = route,
+                ["client"] = client,
+                ["count"] = count + 1,
+                ["resetAt"] = nowMs > resetAt ? nowMs + EntitlementRecords.RateLimitWindowMs : resetAt,
+                ["updatedAt"] = FieldValue.ServerTimestamp,
+            }, SetOptions.MergeAll);
+            return true;
+        });
+    }
+
+    public Task<long> StartTrialAsync(string trialId, string platform, long nowMs)
+    {
+        var doc = db.Collection("trials").Document(trialId);
+        return db.RunTransactionAsync(async tx =>
+        {
+            var snap = await tx.GetSnapshotAsync(doc);
+            if (snap.Exists && snap.ContainsField("startedAtMs")) return Number(snap, "startedAtMs");
+            tx.Set(doc, new Dictionary<string, object>
+            {
+                ["platform"] = platform,
+                ["startedAtMs"] = nowMs,
+                ["startedAt"] = FieldValue.ServerTimestamp,
+            }, SetOptions.MergeAll);
+            return nowMs;
+        });
+    }
+
+    // Node wrote JS numbers, which Firestore may hold as integers or doubles.
+    static long Number(DocumentSnapshot snap, string field)
+    {
+        if (!snap.Exists || !snap.ContainsField(field)) return 0;
+        object? value = snap.GetValue<object>(field);
+        return value switch { long l => l, double d => (long)d, int i => i, _ => 0 };
+    }
+}
