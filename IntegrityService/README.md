@@ -33,7 +33,22 @@ entitlement token (ES256), server-clock free trials, and refund notifications, u
   → `{valid, message, entitlementToken?}`
 - `POST /startTrial` `{installId, platform}` → `{valid, message, trialExpiresAt, entitlementToken?}`
 - `POST /googlePlayNotification` (Pub/Sub push of Play RTDN) and `POST /appStoreNotification` (App Store
-  Server Notifications v2) mark refunded receipts `revoked`.
+  Server Notifications v2) mark refunded receipts `revoked`; a revoked receipt then answers
+  `{valid:false, message:"Purchase was refunded."}` and never re-activates (App Store `REFUND_REVERSED` restores it).
+
+Notification security:
+
+- Play: only Pub/Sub pushes carrying a Google OIDC token for `RTDN_PUSH_AUDIENCE` (the endpoint URL) issued to
+  `RTDN_PUSH_SERVICE_ACCOUNT` are accepted; with either unset, every request is 401. Only voided purchases (refunds),
+  `SUBSCRIPTION_REVOKED` (12) and `ONE_TIME_PRODUCT_CANCELED` (2) revoke. Unreadable messages are acknowledged so
+  Pub/Sub doesn't redeliver them forever.
+- Apple: the signed payload and its `signedTransactionInfo` must chain to Apple Root CA - G3 (built in) with Apple's
+  intermediate/leaf marker extensions, and `bundleId` must match `APPLE_BUNDLE_ID` (defaults to the package).
+
+Play RTDN wiring per app (Vexio3D shown): topic `play-rtdn` with publisher role for
+`google-play-developer-notifications@system.gserviceaccount.com`, service account `rtdn-push`, and push subscription
+`play-rtdn-push` with `--push-auth-service-account rtdn-push@… --push-auth-token-audience <endpoint URL>`; then set the
+topic `projects/<project>/topics/play-rtdn` under Play Console → Monetization setup.
 
 Records live in Firestore (`purchaseReceipts`, `trials`, `rateLimits`), keyed exactly like Vexio3D's former
 Firebase functions (deleted 2026-12-16; source at Vexio3D tag `archive/validation-service-firebase`). Settings: `ENTITLEMENT_ISSUER`,
@@ -47,7 +62,7 @@ secrets `ENTITLEMENT_PRIVATE_KEY`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_PRI
 ```
 gcloud run deploy vexio3d-entitlements --source IntegrityService --region us-central1 --project vexio3d \
   --service-account 750559296754-compute@developer.gserviceaccount.com --allow-unauthenticated \
-  --set-env-vars ENTITLEMENT_PACKAGE=com.exzile.vexio3d,ENTITLEMENT_ISSUER=vexio3d-validation,ENTITLEMENT_FIRESTORE_PROJECT=vexio3d,GAMES=com.exzile.vexio3d,DEFAULT_PACKAGE=com.exzile.vexio3d \
+  --set-env-vars ENTITLEMENT_PACKAGE=com.exzile.vexio3d,ENTITLEMENT_ISSUER=vexio3d-validation,ENTITLEMENT_FIRESTORE_PROJECT=vexio3d,GAMES=com.exzile.vexio3d,DEFAULT_PACKAGE=com.exzile.vexio3d,RTDN_PUSH_AUDIENCE=https://vexio3d-entitlements-750559296754.us-central1.run.app/v1/entitlements/googlePlayNotification,RTDN_PUSH_SERVICE_ACCOUNT=rtdn-push@vexio3d.iam.gserviceaccount.com \
   --set-secrets ENTITLEMENT_PRIVATE_KEY=ENTITLEMENT_PRIVATE_KEY:1,APPLE_KEY_ID=APPLE_KEY_ID:1,APPLE_ISSUER_ID=APPLE_ISSUER_ID:1,APPLE_PRIVATE_KEY=APPLE_PRIVATE_KEY:1
 ```
 
