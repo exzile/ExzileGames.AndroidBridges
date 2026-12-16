@@ -32,6 +32,9 @@ entitlement token (ES256), server-clock free trials, and refund notifications, u
 - `POST /android` `{purchaseToken, productId, isSubscription}` and `POST /apple` `{transactionId, productId}`
   → `{valid, message, entitlementToken?}`
 - `POST /startTrial` `{installId, platform}` → `{valid, message, trialExpiresAt, entitlementToken?}`
+- `POST /revoked` `{ids:[sha256("android:"+purchaseToken), ...]}` (up to 100) → `{revoked:[ids]}`: for games that deliver
+  purchases themselves (currency, passes) and take back refunded ones. Only hashed ids travel, never tokens. A deployment
+  that only needs this and the refund notifications can leave the signing key and Apple secrets unset.
 - `POST /googlePlayNotification` (Pub/Sub push of Play RTDN) and `POST /appStoreNotification` (App Store
   Server Notifications v2) mark refunded receipts `revoked`; a revoked receipt then answers
   `{valid:false, message:"Purchase was refunded."}` and never re-activates (App Store `REFUND_REVERSED` restores it).
@@ -58,6 +61,7 @@ secrets `ENTITLEMENT_PRIVATE_KEY`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `APPLE_PRI
 | App | Cloud Run service | Project | Base URL the app uses |
 | --- | --- | --- | --- |
 | Vexio3D | `vexio3d-entitlements` (us-central1) | `vexio3d` | `https://vexio3d-entitlements-750559296754.us-central1.run.app/v1/entitlements` |
+| Creature Breakout 3D (refunds only) | `creature-breakout-integrity` (us-central1) | `monster-rampage-ccabe` | `https://creature-breakout-integrity-141250370351.us-central1.run.app/v1/entitlements` |
 
 ```
 gcloud run deploy vexio3d-entitlements --source IntegrityService --region us-central1 --project vexio3d \

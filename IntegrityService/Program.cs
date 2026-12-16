@@ -61,6 +61,8 @@ if (entitlements is not null)
         await (await Handlers()).StartTrial(body, EntitlementHandlers.ClientOf(http)));
     group.MapPost("/googlePlayNotification", async (System.Text.Json.JsonElement body, HttpContext http, CancellationToken aborted) =>
         await (await Handlers()).GooglePlayNotification(body, http.Request.Headers.Authorization.ToString() is { Length: > 0 } auth ? auth : null, aborted));
+    group.MapPost("/revoked", async (System.Text.Json.JsonElement body, HttpContext http) =>
+        await (await Handlers()).Revoked(body, EntitlementHandlers.ClientOf(http)));
     group.MapPost("/appStoreNotification", async (System.Text.Json.JsonElement body) =>
         await (await Handlers()).AppStoreNotification(body));
 }

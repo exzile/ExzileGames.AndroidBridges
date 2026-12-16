@@ -20,6 +20,8 @@ internal interface IEntitlementStore
     Task UpdatePurchaseAsync(string platform, string tokenOrTransactionId, string productId, string status);
     /// <summary>Sets a receipt's status without knowing its product (refund notifications may not carry one).</summary>
     Task SetStatusAsync(string platform, string tokenOrTransactionId, string status);
+    /// <summary>Which of these receipt ids (<see cref="EntitlementRecords.PurchaseId"/>) a refund notification revoked.</summary>
+    Task<IReadOnlyList<string>> RevokedAsync(IReadOnlyList<string> purchaseIds);
     /// <summary>Counts a request; false when the client is over the limit for this route.</summary>
     Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs);
     /// <summary>The trial's start time, recording <paramref name="nowMs"/> on the first call for this install.</summary>
@@ -78,6 +80,13 @@ internal sealed class FirestoreEntitlementStore(FirestoreDb db) : IEntitlementSt
             ["status"] = status,
             ["updatedAt"] = FieldValue.ServerTimestamp,
         }, SetOptions.MergeAll);
+
+    public async Task<IReadOnlyList<string>> RevokedAsync(IReadOnlyList<string> purchaseIds)
+    {
+        if (purchaseIds.Count == 0) return [];
+        var snaps = await db.GetAllSnapshotsAsync(purchaseIds.Select(id => db.Collection("purchaseReceipts").Document(id)));
+        return snaps.Where(s => s.Exists && s.TryGetValue("status", out string status) && status == "revoked").Select(s => s.Id).ToList();
+    }
 
     public Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs)
     {

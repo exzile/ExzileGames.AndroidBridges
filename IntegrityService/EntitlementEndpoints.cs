@@ -17,6 +17,8 @@ internal sealed record TrialReply(
     [property: JsonPropertyName("trialExpiresAt")] string TrialExpiresAt,
     [property: JsonPropertyName("entitlementToken"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntitlementToken = null);
 
+internal sealed record RevokedReply([property: JsonPropertyName("revoked")] IReadOnlyList<string> Revoked);
+
 internal sealed record MessageReply([property: JsonPropertyName("message")] string Message);
 
 /// <summary>
@@ -122,6 +124,35 @@ internal sealed class EntitlementHandlers(
             return Reply(200, false, "Internal trial error.");
         }
     }
+
+    /// <summary>
+    /// Refund lookups for games that deliver purchases themselves (currency, passes): the game sends the receipt ids
+    /// it delivered (<see cref="EntitlementRecords.PurchaseId"/>, so the server never needs the raw tokens) and takes
+    /// back whatever comes back revoked. Answers {revoked:[ids]}.
+    /// </summary>
+    public async Task<IResult> Revoked(JsonElement body, string client)
+    {
+        if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("ids", out var list) || list.ValueKind != JsonValueKind.Array)
+            return Results.Json(new MessageReply("Missing ids."), statusCode: 400);
+        var ids = list.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToList();
+        if (ids.Count > MaxRevokedIds || ids.Any(id => id is null || !IsReceiptId(id)))
+            return Results.Json(new MessageReply("Invalid ids."), statusCode: 400);
+        try
+        {
+            if (!await store.ConsumeRateLimitAsync("revoked", client, now().ToUnixTimeMilliseconds()))
+                return Results.Json(new MessageReply("Rate limit exceeded."), statusCode: 429);
+            return Results.Json(new RevokedReply(await store.RevokedAsync(ids.Distinct().ToList()!)));
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Revoked lookup error");
+            return Results.Json(new MessageReply("Internal error."), statusCode: 503);
+        }
+    }
+
+    public const int MaxRevokedIds = 100;
+
+    static bool IsReceiptId(string id) => id.Length == 64 && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     /// <summary>
     /// Play Real-time Developer Notifications by Pub/Sub push. Only requests carrying our push subscription's OIDC

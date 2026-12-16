@@ -39,6 +39,8 @@ public class EntitlementTests
             Receipts[key] = (Receipts.TryGetValue(key, out var e) ? e.Product : null!, status);
             return Task.CompletedTask;
         }
+        public Task<IReadOnlyList<string>> RevokedAsync(IReadOnlyList<string> ids) =>
+            Task.FromResult<IReadOnlyList<string>>(ids.Where(id => Receipts.TryGetValue(id, out var r) && r.Status == "revoked").ToList());
         public string? Status(string platform, string id) =>
             Receipts.TryGetValue(EntitlementRecords.PurchaseId(platform, id), out var r) ? r.Status : null;
         public Task<bool> ConsumeRateLimitAsync(string route, string client, long nowMs) { Calls++; return Task.FromResult(!Limited); }
@@ -298,6 +300,26 @@ public class EntitlementTests
         Assert.Equal(400, Read<MessageReply>(await h.GooglePlayNotification(Json("{}"), "Bearer good")).Status);
         // Unreadable data is acknowledged (204) so Pub/Sub stops redelivering it.
         Assert.IsType<NoContent>(await h.GooglePlayNotification(Json("""{"message":{"data":"bm90IGpzb24="}}"""), "Bearer good"));
+    }
+
+    [Fact]
+    public async Task GamesLookUpRefundedReceiptsByIdOnly()
+    {
+        var store = new MemoryStore();
+        var h = Handlers(store);
+        string Id(string token) => EntitlementRecords.PurchaseId("android", token);
+        await h.GooglePlayNotification(Rtdn("""{"packageName":"com.exzile.vexio3d","voidedPurchaseNotification":{"purchaseToken":"gems-1"}}"""), "Bearer good");
+        var ask = Json("{\"ids\":[\"" + Id("gems-1") + "\",\"" + Id("gems-2") + "\"]}");
+        var (status, reply) = Read<RevokedReply>(await h.Revoked(ask, "c"));
+        Assert.Equal(200, status);
+        Assert.Equal([Id("gems-1")], reply.Revoked);
+        // Raw tokens, other shapes and oversized batches are refused.
+        Assert.Equal(400, Read<MessageReply>(await h.Revoked(Json("""{"ids":["gems-1"]}"""), "c")).Status);
+        Assert.Equal(400, Read<MessageReply>(await h.Revoked(Json("{}"), "c")).Status);
+        var many = Json("{\"ids\":[" + string.Join(",", Enumerable.Repeat("\"" + Id("x") + "\"", EntitlementHandlers.MaxRevokedIds + 1)) + "]}");
+        Assert.Equal(400, Read<MessageReply>(await h.Revoked(many, "c")).Status);
+        store.Limited = true;
+        Assert.Equal(429, Read<MessageReply>(await h.Revoked(ask, "c")).Status);
     }
 
     [Fact]
