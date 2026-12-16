@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Shared Play Integrity and purchase verifier for every ExzileGames Android game (Cloud Run). Not a NuGet package. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>ExzileGames.IntegrityService</AssemblyName>
+    <RootNamespace>ExzileGames.Integrity</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ExzileGames.IntegrityService.Tests" />
+    <PackageReference Include="Google.Apis.PlayIntegrity.v1" Version="1.78.0.4270" />
+    <PackageReference Include="Google.Apis.AndroidPublisher.v3" Version="1.78.0.4333" />
+  </ItemGroup>
+</Project>
